@@ -1,0 +1,6 @@
+{
+  "name": "BillFlow AI",
+  "description": "AI-powered invoice management, GST extraction, and client processing platform for Indian accountants, CA firms, bookkeepers, and small businesses.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

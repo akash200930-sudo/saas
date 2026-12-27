@@ -1,0 +1,183 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user account profile and organization membership reference.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "jobTitle": { "type": "string", "maxLength": 100 },
+        "organizationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "role": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "onboardingCompleted": { "type": "boolean" },
+        "emailAlerts": { "type": "boolean" },
+        "weeklyDigest": { "type": "boolean" },
+        "issueAlerts": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "CA firm, accounting practice, or business workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firmType": { "type": "string", "enum": ["ca_firm", "bookkeeper", "small_business", "enterprise_finance"] },
+        "gstin": { "type": "string", "maxLength": 20 },
+        "pan": { "type": "string", "maxLength": 15 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 100 },
+        "pincode": { "type": "string", "maxLength": 12 },
+        "financialYear": { "type": "string", "maxLength": 20 },
+        "planId": { "type": "string", "enum": ["free", "starter", "professional", "firm"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "invoiceCreditsUsed": { "type": "number" },
+        "invoiceCreditsLimit": { "type": "number" },
+        "clientLimit": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "planId", "billingCycle", "invoiceCreditsUsed", "invoiceCreditsLimit", "clientLimit", "createdAt", "updatedAt"]
+    },
+    "OrganizationMember": {
+      "title": "Organization Member",
+      "description": "Membership record granting role-based access to an organization.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "status": { "type": "string", "enum": ["active", "invited"] },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "addedBy", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Business client managed inside an organization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "gstin": { "type": "string", "maxLength": 20 },
+        "pan": { "type": "string", "maxLength": 15 },
+        "businessType": { "type": "string", "maxLength": 80 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "address": { "type": "string", "maxLength": 300 },
+        "state": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orgId", "name", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Processed invoice metadata and structured GST line items.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 160 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "fileSize": { "type": "number" },
+        "extractionSource": { "type": "string", "enum": ["gemini", "demo", "manual"] },
+        "status": { "type": "string", "enum": ["pending_review", "approved", "rejected", "flagged"] },
+        "invoiceNumber": { "type": "string", "maxLength": 100 },
+        "invoiceDate": { "type": "string", "maxLength": 40 },
+        "supplierName": { "type": "string", "maxLength": 200 },
+        "supplierGstin": { "type": "string", "maxLength": 25 },
+        "supplierAddress": { "type": "string", "maxLength": 350 },
+        "buyerName": { "type": "string", "maxLength": 200 },
+        "buyerGstin": { "type": "string", "maxLength": 25 },
+        "buyerAddress": { "type": "string", "maxLength": 350 },
+        "placeOfSupply": { "type": "string", "maxLength": 100 },
+        "taxableAmount": { "type": "number" },
+        "cgst": { "type": "number" },
+        "sgst": { "type": "number" },
+        "igst": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "hsnSac": { "type": "string", "maxLength": 80 },
+        "lineItems": { "type": "array" },
+        "confidenceScore": { "type": "number" },
+        "fieldConfidence": { "type": "object" },
+        "warnings": { "type": "array" },
+        "isDuplicateWarning": { "type": "boolean" },
+        "reviewNotes": { "type": "string", "maxLength": 800 },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orgId", "fileName", "extractionSource", "status", "uploadedBy", "createdAt", "updatedAt"]
+    },
+    "SubscriptionRecord": {
+      "title": "Subscription Record",
+      "description": "Billing plan selection, upgrade request, or cancellation audit entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "enum": ["free", "starter", "professional", "firm"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "amountInr": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["active_free", "pending_gateway", "cancelled", "failed_demo"] },
+        "billingName": { "type": "string", "maxLength": 160 },
+        "billingGstin": { "type": "string", "maxLength": 25 },
+        "billingEmail": { "type": "string", "maxLength": 200 },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orgId", "planId", "billingCycle", "amountInr", "status", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account documents restricted strictly to the owning user."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Multi-tenant organization workspaces with plan limits and GST profile."
+    },
+    "/organizations/{orgId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/OrganizationMember" },
+      "description": "RBAC membership records controlling access to organization subcollections."
+    },
+    "/organizations/{orgId}/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Organization-scoped business client directory."
+    },
+    "/organizations/{orgId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Organization-scoped processed invoices and GST extraction data."
+    },
+    "/organizations/{orgId}/subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/SubscriptionRecord" },
+      "description": "Organization-scoped subscription history and pending gateway requests."
+    }
+  }
+}

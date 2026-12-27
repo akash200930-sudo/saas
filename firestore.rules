@@ -1,0 +1,390 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Reusable Primitives & Guards
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function optStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function optNum(data, key) {
+      return !(key in data) || data[key] == null || (data[key] is number);
+    }
+
+    function optBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isOrgDocOwner(orgId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerId == request.auth.uid;
+    }
+
+    function isOrgMember(orgId) {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)) ||
+        isOrgDocOwner(orgId)
+      );
+    }
+
+    function isOrgAdmin(orgId) {
+      return isSignedIn() && (
+        isOrgDocOwner(orgId) || (
+          exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role in ['owner', 'admin']
+        )
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'onboardingCompleted', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'phone', 'photoURL', 'jobTitle',
+          'organizationId', 'role', 'onboardingCompleted',
+          'emailAlerts', 'weeklyDigest', 'issueAlerts', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == request.auth.uid &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        optStr(data, 'phone', 32) &&
+        optStr(data, 'photoURL', 500) &&
+        optStr(data, 'jobTitle', 100) &&
+        optStr(data, 'organizationId', 128) &&
+        data.role in ['owner', 'admin', 'member'] &&
+        data.onboardingCompleted is bool &&
+        optBool(data, 'emailAlerts') &&
+        optBool(data, 'weeklyDigest') &&
+        optBool(data, 'issueAlerts') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrganization(data, orgId) {
+      return data.keys().hasAll([
+          'id', 'name', 'ownerId', 'planId', 'billingCycle',
+          'invoiceCreditsUsed', 'invoiceCreditsLimit', 'clientLimit',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'ownerId', 'firmType', 'gstin', 'pan', 'email', 'phone',
+          'address', 'city', 'state', 'pincode', 'financialYear',
+          'planId', 'billingCycle', 'invoiceCreditsUsed', 'invoiceCreditsLimit', 'clientLimit',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == orgId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 150 &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        (!('firmType' in data) || data.firmType in ['ca_firm', 'bookkeeper', 'small_business', 'enterprise_finance']) &&
+        optStr(data, 'gstin', 20) &&
+        optStr(data, 'pan', 15) &&
+        optStr(data, 'email', 200) &&
+        optStr(data, 'phone', 32) &&
+        optStr(data, 'address', 300) &&
+        optStr(data, 'city', 100) &&
+        optStr(data, 'state', 100) &&
+        optStr(data, 'pincode', 12) &&
+        optStr(data, 'financialYear', 20) &&
+        data.planId in ['free', 'starter', 'professional', 'firm'] &&
+        data.billingCycle in ['monthly', 'annual'] &&
+        data.invoiceCreditsUsed is number && data.invoiceCreditsUsed >= 0 &&
+        data.invoiceCreditsLimit is number && data.invoiceCreditsLimit >= 0 &&
+        data.clientLimit is number && data.clientLimit >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, memberId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'addedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'status', 'addedBy', 'createdAt', 'updatedAt']) &&
+        data.uid == memberId &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        data.role in ['owner', 'admin', 'member'] &&
+        data.status in ['active', 'invited'] &&
+        data.addedBy is string && data.addedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClient(data, orgId, clientId) {
+      return data.keys().hasAll(['id', 'orgId', 'name', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'orgId', 'name', 'gstin', 'pan', 'businessType', 'contactName',
+          'email', 'phone', 'address', 'state', 'notes', 'status',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == clientId &&
+        data.orgId == orgId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        optStr(data, 'gstin', 20) &&
+        optStr(data, 'pan', 15) &&
+        optStr(data, 'businessType', 80) &&
+        optStr(data, 'contactName', 120) &&
+        optStr(data, 'email', 200) &&
+        optStr(data, 'phone', 32) &&
+        optStr(data, 'address', 300) &&
+        optStr(data, 'state', 80) &&
+        optStr(data, 'notes', 600) &&
+        data.status in ['active', 'inactive'] &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data, orgId, invoiceId) {
+      return data.keys().hasAll(['id', 'orgId', 'fileName', 'extractionSource', 'status', 'uploadedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'orgId', 'clientId', 'clientName', 'fileName', 'mimeType', 'fileSize',
+          'extractionSource', 'status', 'invoiceNumber', 'invoiceDate',
+          'supplierName', 'supplierGstin', 'supplierAddress',
+          'buyerName', 'buyerGstin', 'buyerAddress', 'placeOfSupply',
+          'taxableAmount', 'cgst', 'sgst', 'igst', 'totalAmount', 'hsnSac',
+          'lineItems', 'confidenceScore', 'fieldConfidence', 'warnings',
+          'isDuplicateWarning', 'reviewNotes', 'uploadedBy', 'reviewedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == invoiceId &&
+        data.orgId == orgId &&
+        optStr(data, 'clientId', 128) &&
+        optStr(data, 'clientName', 160) &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        optStr(data, 'mimeType', 80) &&
+        optNum(data, 'fileSize') &&
+        data.extractionSource in ['gemini', 'demo', 'manual'] &&
+        data.status in ['pending_review', 'approved', 'rejected', 'flagged'] &&
+        optStr(data, 'invoiceNumber', 100) &&
+        optStr(data, 'invoiceDate', 40) &&
+        optStr(data, 'supplierName', 200) &&
+        optStr(data, 'supplierGstin', 25) &&
+        optStr(data, 'supplierAddress', 350) &&
+        optStr(data, 'buyerName', 200) &&
+        optStr(data, 'buyerGstin', 25) &&
+        optStr(data, 'buyerAddress', 350) &&
+        optStr(data, 'placeOfSupply', 100) &&
+        optNum(data, 'taxableAmount') &&
+        optNum(data, 'cgst') &&
+        optNum(data, 'sgst') &&
+        optNum(data, 'igst') &&
+        optNum(data, 'totalAmount') &&
+        optStr(data, 'hsnSac', 80) &&
+        (!('lineItems' in data) || (data.lineItems is list && data.lineItems.size() <= 30)) &&
+        optNum(data, 'confidenceScore') &&
+        (!('fieldConfidence' in data) || (data.fieldConfidence is map && data.fieldConfidence.size() <= 20)) &&
+        (!('warnings' in data) || (data.warnings is list && data.warnings.size() <= 15 && (data.warnings.size() == 0 || data.warnings[0] is string))) &&
+        optBool(data, 'isDuplicateWarning') &&
+        optStr(data, 'reviewNotes', 800) &&
+        data.uploadedBy is string && data.uploadedBy.size() <= 128 &&
+        optStr(data, 'reviewedBy', 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubscription(data, orgId, subId) {
+      return data.keys().hasAll(['id', 'orgId', 'planId', 'billingCycle', 'amountInr', 'status', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'orgId', 'planId', 'billingCycle', 'amountInr', 'paymentMethod',
+          'status', 'billingName', 'billingGstin', 'billingEmail', 'note',
+          'createdBy', 'createdAt'
+        ]) &&
+        data.id == subId &&
+        data.orgId == orgId &&
+        data.planId in ['free', 'starter', 'professional', 'firm'] &&
+        data.billingCycle in ['monthly', 'annual'] &&
+        data.amountInr is number && data.amountInr >= 0 &&
+        optStr(data, 'paymentMethod', 60) &&
+        data.status in ['active_free', 'pending_gateway', 'cancelled', 'failed_demo'] &&
+        optStr(data, 'billingName', 160) &&
+        optStr(data, 'billingGstin', 25) &&
+        optStr(data, 'billingEmail', 200) &&
+        optStr(data, 'note', 400) &&
+        data.createdBy == request.auth.uid &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — Strict PII Isolation (owner-only)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'phone', 'photoURL', 'jobTitle',
+          'organizationId', 'role', 'onboardingCompleted',
+          'emailAlerts', 'weeklyDigest', 'issueAlerts', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /organizations/{orgId} — Multi-tenant Workspace Root
+    // -------------------------------------------------------------------------
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && isOrgMember(orgId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming(), orgId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().planId == 'free' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming(), orgId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isOrgAdmin(orgId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'firmType', 'gstin', 'pan', 'email', 'phone', 'address',
+            'city', 'state', 'pincode', 'financialYear',
+            'billingCycle', 'updatedAt'
+          ])) ||
+          (isOrgMember(orgId) &&
+            incoming().invoiceCreditsUsed >= existing().invoiceCreditsUsed &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['invoiceCreditsUsed', 'updatedAt']))
+        );
+      allow delete: if isValidId(orgId) && isOrgDocOwner(orgId);
+
+      // Members subcollection (Master Gate RBAC)
+      match /members/{memberId} {
+        allow get: if isValidId(orgId) && isValidId(memberId) && isOrgMember(orgId);
+        allow list: if isValidId(orgId) && isOrgMember(orgId);
+        allow create: if isSignedIn() &&
+          isValidId(orgId) && isValidId(memberId) &&
+          isValidMember(incoming(), memberId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            (memberId == request.auth.uid && incoming().role == 'owner' && isOrgDocOwner(orgId)) ||
+            (isOrgAdmin(orgId) && incoming().addedBy == request.auth.uid)
+          );
+        allow update: if isSignedIn() &&
+          isValidId(orgId) && isValidId(memberId) &&
+          isValidMember(incoming(), memberId) &&
+          isOrgAdmin(orgId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'displayName', 'updatedAt']);
+        allow delete: if isValidId(orgId) && isValidId(memberId) && isOrgAdmin(orgId) && memberId != get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerId;
+      }
+
+      // Clients subcollection
+      match /clients/{clientId} {
+        allow get: if isValidId(orgId) && isValidId(clientId) && isOrgMember(orgId);
+        allow list: if isValidId(orgId) && isOrgMember(orgId);
+        allow create: if isSignedIn() &&
+          isValidId(orgId) && isValidId(clientId) &&
+          isValidClient(incoming(), orgId, clientId) &&
+          isOrgMember(orgId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() &&
+          isValidId(orgId) && isValidId(clientId) &&
+          isValidClient(incoming(), orgId, clientId) &&
+          isOrgMember(orgId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'gstin', 'pan', 'businessType', 'contactName', 'email',
+            'phone', 'address', 'state', 'notes', 'status', 'updatedAt'
+          ]);
+        allow delete: if isValidId(orgId) && isValidId(clientId) && isOrgAdmin(orgId);
+      }
+
+      // Invoices subcollection
+      match /invoices/{invoiceId} {
+        allow get: if isValidId(orgId) && isValidId(invoiceId) && isOrgMember(orgId);
+        allow list: if isValidId(orgId) && isOrgMember(orgId);
+        allow create: if isSignedIn() &&
+          isValidId(orgId) && isValidId(invoiceId) &&
+          isValidInvoice(incoming(), orgId, invoiceId) &&
+          isOrgMember(orgId) &&
+          incoming().uploadedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isSignedIn() &&
+          isValidId(orgId) && isValidId(invoiceId) &&
+          isValidInvoice(incoming(), orgId, invoiceId) &&
+          isOrgMember(orgId) &&
+          incoming().id == existing().id &&
+          incoming().orgId == existing().orgId &&
+          incoming().uploadedBy == existing().uploadedBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'clientId', 'clientName', 'status', 'invoiceNumber', 'invoiceDate',
+            'supplierName', 'supplierGstin', 'supplierAddress',
+            'buyerName', 'buyerGstin', 'buyerAddress', 'placeOfSupply',
+            'taxableAmount', 'cgst', 'sgst', 'igst', 'totalAmount', 'hsnSac',
+            'lineItems', 'confidenceScore', 'fieldConfidence', 'warnings',
+            'isDuplicateWarning', 'reviewNotes', 'reviewedBy', 'updatedAt'
+          ]);
+        allow delete: if isValidId(orgId) && isValidId(invoiceId) && isOrgAdmin(orgId);
+      }
+
+      // Subscriptions subcollection (billing audit records; never fakes active paid state)
+      match /subscriptions/{subId} {
+        allow get: if isValidId(orgId) && isValidId(subId) && isOrgMember(orgId);
+        allow list: if isValidId(orgId) && isOrgMember(orgId);
+        allow create: if isSignedIn() &&
+          isValidId(orgId) && isValidId(subId) &&
+          isValidSubscription(incoming(), orgId, subId) &&
+          isOrgAdmin(orgId) &&
+          incoming().status in ['active_free', 'pending_gateway', 'cancelled', 'failed_demo'] &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}
